@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+*.exe
+_installer_builder.cs
+upgradescope_report.txt
+.vscode/
+.idea/

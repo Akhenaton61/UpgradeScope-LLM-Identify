@@ -1,0 +1,9 @@
+{
+  "folders": [{ "path": "." }],
+  "settings": {
+    "files.autoSave": "afterDelay",
+    "files.eol": "\n",
+    "editor.tabSize": 2,
+    "editor.formatOnSave": false
+  }
+}
