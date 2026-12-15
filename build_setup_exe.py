@@ -29,7 +29,20 @@ with zipfile.ZipFile(mem_zip, "a", compression=zipfile.ZIP_DEFLATED) as _zfx:
             print("Asset ins Setup gepackt:", _fn)
 payload_zip = pathlib.Path(os.environ.get("TEMP", ".")) / "UpgradeScope_payload.zip"
 payload_zip.write_bytes(mem_zip.getvalue())
-print(f"Gepackte Projektdateien: {file_count}")
+dist_dir = root / "dist"
+with zipfile.ZipFile(mem_zip, "a", compression=zipfile.ZIP_DEFLATED) as _zfx:
+    if (dist_dir / "UpgradeScope_LLM_Identify.exe").is_file():
+        _zfx.write(dist_dir / "UpgradeScope_LLM_Identify.exe", arcname="UpgradeScope_LLM_Identify.exe")
+        file_count += 1
+    elif (dist_dir / "UpgradeScope_LLM_Identify" / "UpgradeScope_LLM_Identify.exe").is_file():
+        _sub = dist_dir / "UpgradeScope_LLM_Identify"
+        for _f in _sub.rglob("*"):
+            if _f.is_file():
+                _zfx.write(_f, arcname=str(_f.relative_to(_sub)))
+                file_count += 1
+    else:
+        raise FileNotFoundError("Standalone-EXE in dist/ nicht gefunden!")
+print(f"Gepackte Projektdateien (inkl. Standalone-EXE): {file_count}")
 
 # 2. C#-Installer-Assistenten mit .NET csc.exe kompilieren
 cs_code = r'''
@@ -184,11 +197,18 @@ namespace UpgradeScopeSetup {
                     try { File.Delete(tmpZip); } catch {}
 
                     string vbsPath = Path.Combine(target, "Start_App.vbs");
-                    string vbsContent =
-                        "Set WshShell = CreateObject(\"WScript.Shell\")\r\n" +
-                        "WshShell.CurrentDirectory = \"" + target.Replace("\"", "\"\"") + "\"\r\n" +
-                        "WshShell.Run \"cmd /c set WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--disable-gpu && start \"\"\"\" pythonw \"\"" + Path.Combine(target, "app.py").Replace("\"", "\"\"") + "\"\"\", 0, False\r\n";
-                    File.WriteAllText(vbsPath, vbsContent, System.Text.Encoding.Default);
+                    string exeTarget = Path.Combine(target, "UpgradeScope_LLM_Identify.exe").Replace("\"", "\"\"");
+            string pyTarget = Path.Combine(target, "app.py").Replace("\"", "\"\"");
+            string vbsContent =
+                "Set WshShell = CreateObject(\"WScript.Shell\")\r\n" +
+                "Set fso = CreateObject(\"Scripting.FileSystemObject\")\r\n" +
+                "WshShell.CurrentDirectory = \"" + target.Replace("\"", "\"\"") + "\"\r\n" +
+                "If fso.FileExists(\"" + exeTarget + "\") Then\r\n" +
+                "  WshShell.Run \"cmd /c set WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--disable-gpu && start \"\"\"\" \"\"" + exeTarget + "\"\"\", 0, False\r\n" +
+                "Else\r\n" +
+                "  WshShell.Run \"cmd /c set WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--disable-gpu && start \"\"\"\" pythonw \"\"" + pyTarget + "\"\"\", 0, False\r\n" +
+                "End If\r\n";
+            File.WriteAllText(vbsPath, vbsContent, System.Text.Encoding.Default);
 
                     string uninstBat = Path.Combine(target, "Deinstallieren.bat");
                     File.WriteAllText(uninstBat, "@echo off\r\ntimeout /t 1 /nobreak >nul\r\nrmdir /s /q \"" + target + "\"\r\ndel \"%USERPROFILE%\\Desktop\\UpgradeScope LLM Identify.lnk\" >nul 2>&1\r\n", System.Text.Encoding.Default);
