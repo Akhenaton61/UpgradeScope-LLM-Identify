@@ -2,7 +2,7 @@ import io, os, pathlib, zipfile, subprocess, base64
 
 root = pathlib.Path.cwd()
 desktop = pathlib.Path.home() / "Desktop"
-out_exe = desktop / "UpgradeScope_LLM_Identify_Setup.exe"
+out_exe = pathlib.Path(r"D:\vram-rechner") / "UpgradeScope_LLM_Identify_Setup.exe"
 
 # 1. Projektdateien in ein ZIP-Archiv im Speicher packen
 mem_zip = io.BytesIO()
@@ -14,7 +14,7 @@ with zipfile.ZipFile(mem_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         if not item.is_file():
             continue
         rel = item.relative_to(root)
-        if any(part in skip_dirs for part in rel.parts):
+        if any(part in skip_dirs or part.startswith("_backup") for part in rel.parts):
             continue
         if item.name.endswith("_Setup.exe"):
             continue
@@ -27,7 +27,8 @@ with zipfile.ZipFile(mem_zip, "a", compression=zipfile.ZIP_DEFLATED) as _zfx:
         if _fp.exists() and _fn not in _zfx.namelist():
             _zfx.write(_fp, _fn)
             print("Asset ins Setup gepackt:", _fn)
-zip_b64 = base64.b64encode(mem_zip.getvalue()).decode("ascii")
+payload_zip = pathlib.Path(os.environ.get("TEMP", ".")) / "UpgradeScope_payload.zip"
+payload_zip.write_bytes(mem_zip.getvalue())
 print(f"Gepackte Projektdateien: {file_count}")
 
 # 2. C#-Installer-Assistenten mit .NET csc.exe kompilieren
@@ -42,7 +43,7 @@ using System.Windows.Forms;
 
 namespace UpgradeScopeSetup {
     static class Program {
-        const string EMBEDDED_ZIP_B64 = "__ZIP_B64__";
+        // Payload wird als binaere .NET-Ressource eingebettet
 
         [STAThread]
         static void Main() {
@@ -135,7 +136,7 @@ namespace UpgradeScopeSetup {
                 lblStatus.Text = "Alte Version wird bereinigt...";
                 Application.DoEvents();
                 try {
-                    ProcessStartInfo psiClean = new ProcessStartInfo("powershell", "-NoProfile -ExecutionPolicy Bypass -Command \"Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*UpgradeScope_LLM_Identify*' -or $_.CommandLine -like '*vram-rechner*app.py*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\"");
+                    ProcessStartInfo psiClean = new ProcessStartInfo("powershell", "-NoProfile -ExecutionPolicy Bypass -Command \"Get-CimInstance Win32_Process | Where-Object { $_.Name -notlike '*Setup*' -and ($_.CommandLine -like '*UpgradeScope_LLM_Identify*' -or $_.CommandLine -like '*vram-rechner*app.py*') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\"");
                     psiClean.CreateNoWindow = true;
                     psiClean.UseShellExecute = false;
                     Process pc = Process.Start(psiClean);
@@ -153,7 +154,14 @@ namespace UpgradeScopeSetup {
                     lblStatus.Text = "Entpacke Programmdateien...";
                     Application.DoEvents();
 
-                    byte[] zipBytes = Convert.FromBase64String(EMBEDDED_ZIP_B64);
+                    byte[] zipBytes;
+            using (Stream resStream = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip")) {
+                if (resStream == null) throw new Exception("Eingebettete Setup-Daten (payload.zip) nicht gefunden!");
+                using (MemoryStream ms = new MemoryStream()) {
+                    resStream.CopyTo(ms);
+                    zipBytes = ms.ToArray();
+                }
+            }
                     string tmpZip = Path.Combine(Path.GetTempPath(), "us_llm_identify_setup.zip");
                     File.WriteAllBytes(tmpZip, zipBytes);
 
@@ -228,7 +236,7 @@ namespace UpgradeScopeSetup {
                 string target = txtDir.Text.Trim();
                 if (string.IsNullOrEmpty(target)) target = defaultDir;
                 try {
-                    ProcessStartInfo psiClean = new ProcessStartInfo("powershell", "-NoProfile -ExecutionPolicy Bypass -Command \"Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*UpgradeScope_LLM_Identify*' -or $_.CommandLine -like '*vram-rechner*app.py*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\"");
+                    ProcessStartInfo psiClean = new ProcessStartInfo("powershell", "-NoProfile -ExecutionPolicy Bypass -Command \"Get-CimInstance Win32_Process | Where-Object { $_.Name -notlike '*Setup*' -and ($_.CommandLine -like '*UpgradeScope_LLM_Identify*' -or $_.CommandLine -like '*vram-rechner*app.py*') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\"");
                     psiClean.CreateNoWindow = true;
                     psiClean.UseShellExecute = false;
                     Process pc = Process.Start(psiClean);
@@ -249,7 +257,7 @@ namespace UpgradeScopeSetup {
         }
     }
 }
-'''.replace("__ZIP_B64__", zip_b64)
+'''
 
 cs_file = root / "_installer_builder.cs"
 cs_file.write_text(cs_code, encoding="utf-8")
@@ -257,6 +265,7 @@ cs_file.write_text(cs_code, encoding="utf-8")
 csc = pathlib.Path(r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe")
 cmd = [
     str(csc),
+    f"/resource:{payload_zip},payload.zip",
     "/nologo",
     "/target:winexe",
         r"/win32icon:D:\vram-rechner\vram-rechner\app.ico",
@@ -275,4 +284,4 @@ if res.returncode != 0:
     print("CSC Fehler:", res.stdout, res.stderr)
     raise SystemExit(1)
 
-print("Installer erstellt auf dem Desktop:", out_exe)
+print("Installer erstellt unter:", out_exe)
