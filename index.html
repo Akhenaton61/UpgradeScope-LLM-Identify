@@ -204,8 +204,8 @@ input, select, textarea, button { max-width: 100%; box-sizing: border-box; }
         <div id="verdictBox"></div>
       </div>
     </section>
-    <section class="tab" id="t3"><div class="card"><h2>GGUF-Modellbibliothek</h2><div class="row"><input type="text" id="ggufDir" value="D:\Ollama Modelle" style="flex:1"><button class="btn" id="btnPickGguf">Ordner wählen...</button><button class="btn" id="btnPickFile">GGUF-Datei wählen...</button><button class="btn" id="btnScanGguf">Ordner scannen</button></div><div class="muted" id="ggufStatus" style="margin-top:8px">Bereit.</div></div><div class="card"><h2>Gefundene Modelle</h2><div id="ggufTableWrap" class="muted">Noch kein Scan.</div></div></section>
-    <section class="tab" id="t4"><div class="card"><h2>llama-server CLI & Presets</h2><div class="grid3"><div><label class="fld">Modell (-m)</label><input type="text" id="pModel" value="D:\Ollama Modelle\Qwen4-35B-A3B-Uncensored-AD-IQ3_S.gguf" style="width:100%"></div><div><label class="fld">Tensor-Split</label><input type="text" id="pSplit" value="16,11" style="width:100%"></div><div><div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+    <section class="tab" id="t3"><div class="card"><h2>GGUF-Modellbibliothek</h2><div class="row"><input type="text" id="ggufDir" value="" placeholder="Ordner mit .gguf-Modellen w?hlen..." style="flex:1"><button class="btn" id="btnPickGguf">Ordner wählen...</button><button class="btn" id="btnPickFile">GGUF-Datei wählen...</button><button class="btn" id="btnScanGguf">Ordner scannen</button></div><div class="muted" id="ggufStatus" style="margin-top:8px">Bereit.</div></div><div class="card"><h2>Gefundene Modelle</h2><div id="ggufTableWrap" class="muted">Noch kein Scan.</div></div></section>
+    <section class="tab" id="t4"><div class="card"><h2>llama-server CLI & Presets</h2><div class="grid3"><div><label class="fld">Modell (-m)</label><input type="text" id="pModel" value="" placeholder="Pfad zur .gguf-Modelldatei w?hlen..." style="width:100%"></div><div><label class="fld">Tensor-Split</label><input type="text" id="pSplit" value="" placeholder="nur bei Multi-GPU, z.B. 16,11" style="width:100%"></div><div><div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
   <label class="fld" style="margin:0">Kontext / Layers</label>
   <button class="btn" id="btnAutoFitVram" style="padding:2px 8px;font-size:11px;border-color:#00d4ff;color:#00d4ff" title="Kontext & GPU-Layers automatisch an Modellgröße und 27 GB VRAM anpassen">⚡ Auto-Fit</button>
 </div>
@@ -585,6 +585,7 @@ window.addEventListener("DOMContentLoaded", () => {
       ]);
 
       const gpus = (gpuRes && gpuRes.gpus) ? gpuRes.gpus : [];
+    if (typeof gpuRes !== "undefined" && gpuRes && Array.isArray(gpuRes.gpus)) syncDetectedGpusToCalc(gpuRes.gpus);
       detectedGpus = gpus;
       if ($("hwGpuCount")) $("hwGpuCount").textContent = String(gpus.length);
       if ($("hwLastUpdate")) $("hwLastUpdate").textContent = (gpuRes && gpuRes.zeit) || new Date().toLocaleTimeString();
@@ -665,18 +666,37 @@ window.addEventListener("DOMContentLoaded", () => {
   if ($("btnHwRefresh")) $("btnHwRefresh").onclick = refreshHardware;
 
   // Fallback-Initialisierung für Tab 2 & Start des Hardware-Scans sobald pywebview bereit ist
-  if (window.pywebview && window.pywebview.api) {
-    refreshHardware();
-  } else {
-    window.addEventListener("pywebviewready", refreshHardware);
-    setTimeout(() => {
-      if ($("splitList") && $("splitList").children.length === 0) {
-        addGpuRow("AMD Radeon RX 6900 XT", 16, 59);
-        addGpuRow("NVIDIA GeForce GTX 1080 Ti", 11, 41);
-      }
-      calcVram();
-    }, 600);
+  window._gpuSplitSynced = false;
+function syncDetectedGpusToCalc(gpus) {
+  if (window._gpuSplitSynced || !Array.isArray(gpus) || gpus.length === 0) return;
+  const list = $("splitList");
+  if (!list) return;
+  list.innerHTML = "";
+  const gbs = gpus.map(g => Math.max(1, Math.round((Number(g.vram_gesamt_mb) || 4096) / 1024)));
+  const totalGb = gbs.reduce((a, b) => a + b, 0) || 1;
+  gpus.forEach((g, idx) => {
+    const gb = gbs[idx];
+    const pct = Math.max(1, Math.round((gb / totalGb) * 100));
+    addGpuRow(g.name || ("GPU " + idx), gb, pct);
+  });
+  if ($("pSplit")) {
+    $("pSplit").value = gpus.length > 1 ? gbs.join(",") : "";
   }
+  window._gpuSplitSynced = true;
+  if (typeof calcVram === "function") calcVram();
+}
+
+if (window.pywebview && window.pywebview.api) {
+  refreshHardware();
+} else {
+  window.addEventListener("pywebviewready", refreshHardware);
+  setTimeout(() => {
+    if ($("splitList") && $("splitList").children.length === 0) {
+      addGpuRow("GPU 0 (nicht erkannt)", 8, 100);
+    }
+    if (typeof calcVram === "function") calcVram();
+  }, 2500);
+}
 });
 </script>
 

@@ -43,16 +43,13 @@ from pathlib import Path
 
 NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW â€“ kein Konsolenfenster bei Subprozessen
 
-STANDARD_GGUF_ORDNER = r"D:\Ollama Modelle"
+STANDARD_GGUF_ORDNER = r"D:\Ollama Modelle" if Path(r"D:\Ollama Modelle").exists() else str(Path.home())
 
 # Fallback-GPUs, falls weder nvidia-smi noch WMI etwas liefern
 FALLBACK_GPUS = [
-    {"name": "AMD Radeon RX 6900 XT", "vram_gesamt_mb": 16384, "vram_genutzt_mb": 0,
+    {"name": "Standard GPU (Fallback)", "vram_gesamt_mb": 8192, "vram_genutzt_mb": 0,
      "temperatur_c": None, "watt": None, "watt_limit": None,
      "pcie_gen": 4, "pcie_breite": 16, "quelle": "fallback"},
-    {"name": "NVIDIA GeForce GTX 1080 Ti", "vram_gesamt_mb": 11264, "vram_genutzt_mb": 0,
-     "temperatur_c": None, "watt": None, "watt_limit": None,
-     "pcie_gen": 3, "pcie_breite": 16, "quelle": "fallback"},
 ]
 
 
@@ -396,7 +393,7 @@ class Api:
             "size_gb": size_gb,
             "ctx": ctx,
             "layers": layers,
-            "split": "16,11",
+            "split": "",
             "mode": mode
         }
 
