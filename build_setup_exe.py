@@ -43,6 +43,7 @@ with zipfile.ZipFile(mem_zip, "a", compression=zipfile.ZIP_DEFLATED) as _zfx:
     else:
         raise FileNotFoundError("Standalone-EXE in dist/ nicht gefunden!")
 print(f"Gepackte Projektdateien (inkl. Standalone-EXE): {file_count}")
+payload_zip.write_bytes(mem_zip.getvalue())
 
 # 2. C#-Installer-Assistenten mit .NET csc.exe kompilieren
 cs_code = r'''
